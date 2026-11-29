@@ -78,7 +78,13 @@ Construido con **Vite + React + Tailwind CSS v4 + Supabase**.
   desde la página pública), y, si configuraste el envío automático por
   correo (ver "Enviar las entradas por correo al confirmar el pago" más
   abajo), un botón **"Enviar por correo"** para reenviarlo manualmente
-  cuando haga falta —, **entradas de cortesía** para invitados que no
+  cuando haga falta —, **cambiar de función una entrada ya comprada**
+  (para cuando alguien pide otra fecha: se elige la función nueva y se
+  vuelven a elegir los asientos ahí, ya que los libres no tienen por qué
+  coincidir con los de la función original — se mantiene el mismo
+  comprador y estado de pago, el precio se ajusta según la sección del
+  asiento nuevo, y se desmarca como escaneada si lo estaba), **entradas
+  de cortesía** para invitados que no
   pagan (botón "Cortesía" junto a la función elegida: se elige el asiento
   en el mismo mapa de butacas, queda a $0 y confirmada de una vez, con su
   propia insignia, y se puede descargar o enviar por correo igual que
