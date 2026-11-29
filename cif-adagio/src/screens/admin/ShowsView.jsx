@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import {
-  CheckCircle2, Download, Gift, Image as ImageIcon, Mail, MessageCircle, Pencil, Plus, QrCode, ScanLine, ShieldCheck, Star, Trash2, X,
+  CalendarClock, CheckCircle2, Download, Gift, Image as ImageIcon, Mail, MessageCircle, Pencil, Plus, QrCode, ScanLine,
+  ShieldCheck, Star, Trash2, X,
 } from "lucide-react";
 import { useAppData } from "../../lib/AppDataContext";
 import { matchesKnownRepresentative } from "../../lib/business";
-import { isSeatTaken, seatKey, seatSection, showLabel, ticketsForShow } from "../../lib/tickets";
+import { isSeatTaken, seatKey, seatPrice, seatSection, showLabel, ticketsForShow } from "../../lib/tickets";
 import { ticketContactText, uid, usd, waLink } from "../../lib/format";
 import { COLLECTIONS } from "../../lib/db";
 import { downloadTicketsPdf, emailTicketsPdf } from "../../lib/ticketsPdf";
@@ -200,6 +201,116 @@ function ComplimentaryTicketModal({ show, onClose }) {
   );
 }
 
+// Cambiar la función de una compra ya hecha (la persona pidió otra fecha) —
+// hay que volver a elegir asiento(s) en la función nueva, porque los
+// puestos libres ahí no tienen por qué coincidir con los de la función
+// original. Se mantiene el mismo comprador, el mismo estado de pago y el
+// mismo comprobante; solo cambian la función y el o los asientos (y el
+// precio, si el asiento nuevo queda en una sección distinta — lateral o
+// centro — salvo que sea una entrada de cortesía, que siempre es $0).
+function ChangeShowTicketModal({ group, currentShow, shows, onClose }) {
+  const { tickets, toast } = useAppData();
+  const otherShows = shows.items.filter((s) => s.id !== currentShow.id);
+  const [showId, setShowId] = useState(otherShows[0]?.id || "");
+  const [selected, setSelected] = useState([]);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const toggleSeat = (row, seat) => {
+    setSelected((prev) => {
+      const exists = prev.some((s) => s.row === row && s.seat === seat);
+      if (exists) return prev.filter((s) => !(s.row === row && s.seat === seat));
+      if (prev.length >= group.length) return prev;
+      return [...prev, { row, seat }];
+    });
+  };
+
+  const submit = async () => {
+    setError("");
+    if (!showId) return setError("Selecciona la función nueva.");
+    if (selected.length !== group.length) {
+      return setError(`Elige ${group.length} asiento${group.length > 1 ? "s" : ""} (uno por cada entrada que se va a mover).`);
+    }
+
+    const takenNow = selected.filter((s) => isSeatTaken(tickets.items, showId, s.row, s.seat));
+    if (takenNow.length > 0) {
+      setSelected((prev) => prev.filter((s) => !takenNow.some((t) => t.row === s.row && t.seat === s.seat)));
+      return setError("Alguien más ocupó uno de los asientos elegidos mientras completabas el formulario. Revisa tu selección.");
+    }
+
+    setSaving(true);
+    try {
+      for (let i = 0; i < group.length; i++) {
+        const t = group[i];
+        const seat = selected[i];
+        await tickets.update(t.id, {
+          showId,
+          row: seat.row,
+          seat: seat.seat,
+          price: t.complimentary ? 0 : seatPrice(seat.seat),
+          checkedIn: false,
+          checkedInAt: null,
+        });
+      }
+      const newShow = shows.items.find((s) => s.id === showId);
+      toast(`Entrada${group.length > 1 ? "s" : ""} de ${group[0].buyerName} pasada${group.length > 1 ? "s" : ""} a "${newShow?.title}".`);
+      onClose();
+    } catch (err) {
+      setError(err.message || "No se pudo cambiar la función.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const targetShow = shows.items.find((s) => s.id === showId);
+
+  return (
+    <div className="modal-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
+      <div className="modal-panel max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-cream p-5 shadow-2xl sm:rounded-2xl">
+        <div className="flex items-center justify-between">
+          <h3 className="font-display text-lg text-ink">Cambiar de función</h3>
+          <button onClick={onClose} className="text-muted hover:text-ink">
+            <X size={20} />
+          </button>
+        </div>
+        <p className="t12 text-muted">
+          {group[0].buyerName} — {group.length} asiento{group.length > 1 ? "s" : ""} en "{currentShow.title}". Elige la
+          función nueva y los asientos ahí.
+        </p>
+        <Field label="Función nueva" required>
+          <select className={inputCls} value={showId} onChange={(e) => { setShowId(e.target.value); setSelected([]); }}>
+            {otherShows.length === 0 && <option value="">No hay otra función creada todavía</option>}
+            {otherShows.map((s) => (
+              <option key={s.id} value={s.id}>{s.title} — {s.date}</option>
+            ))}
+          </select>
+        </Field>
+        {targetShow && (
+          <SeatMap
+            showId={targetShow.id}
+            tickets={tickets.items}
+            selected={selected.map((s) => seatKey(s.row, s.seat))}
+            onToggle={toggleSeat}
+          />
+        )}
+        {selected.length > 0 && (
+          <p className="t12 text-center text-muted">
+            {selected.length} de {group.length} asiento{group.length > 1 ? "s" : ""} elegido{selected.length > 1 ? "s" : ""} ·{" "}
+            {selected.map((s) => `${s.row}${s.seat}`).join(", ")}
+          </p>
+        )}
+        {error && <p className="t13 text-wine">{error}</p>}
+        <div className="flex gap-3">
+          <button onClick={onClose} className="btn btn-ghost flex-1">Cancelar</button>
+          <button onClick={submit} disabled={saving || !showId} className="btn btn-primary flex-1">
+            {saving ? "Guardando…" : "Cambiar función"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ShowsView() {
   const { shows, students, tickets, toast } = useAppData();
   const sortedShows = useMemo(() => [...shows.items].sort((a, b) => (a.date < b.date ? -1 : 1)), [shows.items]);
@@ -211,6 +322,11 @@ export function ShowsView() {
   const [proofTx, setProofTx] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [issuingComplimentary, setIssuingComplimentary] = useState(false);
+  // Guarda el grupo de entradas (ya armado) en vez de solo la entrada
+  // tocada — así, mientras el modal hace los cambios uno por uno, no se
+  // recalcula en cada re-render a partir de showTickets (que va perdiendo
+  // esas entradas apenas cada una pasa a la función nueva).
+  const [changingShowGroup, setChangingShowGroup] = useState(null);
   const [clearingOrphans, setClearingOrphans] = useState(false);
   const [showOrphanDetail, setShowOrphanDetail] = useState(false);
   const [confirmingClearOrphans, setConfirmingClearOrphans] = useState(false);
@@ -519,6 +635,9 @@ export function ShowsView() {
                         label="Contactar por WhatsApp"
                         onClick={() => window.open(waLink(t.buyerPhone, ticketContactText(t, activeShow)), "_blank", "noopener")}
                       />
+                      {sortedShows.length > 1 && (
+                        <MenuItem icon={<CalendarClock size={15} />} label="Cambiar de función" onClick={() => setChangingShowGroup(transactionTickets(t))} />
+                      )}
                       <MenuItem icon={<QrCode size={15} />} label={t.checkedIn ? "Desmarcar escaneada" : "Marcar como escaneada"} onClick={() => toggleCheckIn(t)} />
                       <MenuItem icon={<Trash2 size={15} />} label="Eliminar (liberar asiento)" danger onClick={() => setDeletingTicket(t)} />
                     </ActionMenu>
@@ -536,6 +655,14 @@ export function ShowsView() {
       {scanning && <TicketScanner onClose={() => setScanning(false)} />}
       {issuingComplimentary && activeShow && (
         <ComplimentaryTicketModal show={activeShow} onClose={() => setIssuingComplimentary(false)} />
+      )}
+      {changingShowGroup && activeShow && (
+        <ChangeShowTicketModal
+          group={changingShowGroup}
+          currentShow={activeShow}
+          shows={shows}
+          onClose={() => setChangingShowGroup(null)}
+        />
       )}
       {proofTx && <ProofViewer transactionId={proofTx} collection={COLLECTIONS.ticketProofs} onClose={() => setProofTx(null)} />}
       {deletingTicket && (
