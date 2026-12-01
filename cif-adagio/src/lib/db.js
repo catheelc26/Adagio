@@ -171,12 +171,34 @@ export function useSettings() {
     };
   }, [reload]);
 
+  // Fusiona el patch directamente en la base de datos (función
+  // `upsert_merge_document`, ver supabase/schema.sql) en vez de leer el
+  // valor actual en este dispositivo, mezclarlo aquí y mandarlo completo de
+  // vuelta. Eso último podía "perder" cambios recientes: si alguien
+  // guardaba el PIN de dueña justo mientras, por ejemplo, la tasa del día
+  // se actualizaba sola (o alguien más guardaba cualquier otro ajuste), el
+  // segundo guardado en terminar pisaba TODO el documento con su propia
+  // copia vieja — y así un PIN (o cualquier otro ajuste) recién guardado
+  // podía "desaparecer" sin que nadie lo borrara a propósito.
   const save = useCallback(
     async (patch) => {
       if (!supabase) throw new Error("La base de datos no está configurada.");
-      const merged = { ...value, ...patch };
-      const { error: err } = await supabase.from("documents").upsert({ collection: "config", id: SETTINGS_ID, data: merged });
-      if (err) throw err;
+      const { error: err } = await supabase.rpc("upsert_merge_document", {
+        p_collection: "config",
+        p_id: SETTINGS_ID,
+        p_patch: patch,
+      });
+      if (err) {
+        // Si el proyecto de Supabase todavía no tiene la función
+        // upsert_merge_document (falta correr supabase/schema.sql), no
+        // dejamos el guardado sin hacer nada — mezclamos como antes, desde
+        // este dispositivo, para que la app nunca se quede sin poder guardar.
+        const missingFunction = err.code === "PGRST202" || /upsert_merge_document/i.test(err.message || "");
+        if (!missingFunction) throw err;
+        const merged = { ...value, ...patch };
+        const { error: fallbackErr } = await supabase.from("documents").upsert({ collection: "config", id: SETTINGS_ID, data: merged });
+        if (fallbackErr) throw fallbackErr;
+      }
     },
     [value]
   );

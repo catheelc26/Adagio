@@ -72,6 +72,25 @@ $$ language plpgsql;
 
 grant execute on function merge_document(text, text, jsonb) to anon, authenticated;
 
+-- Igual que merge_document, pero además CREA el documento si todavía no
+-- existe (merge_document solo actualiza uno ya existente, y por eso no
+-- sirve para Ajustes: ahí el documento "settings" no existe todavía en un
+-- proyecto nuevo, antes de la primera vez que alguien guarda algo). La
+-- usa Ajustes (PIN de dueña, tasas, cuotas, etc.) para que dos guardados
+-- casi simultáneos (ej. alguien configurando el PIN de dueña mientras la
+-- tasa del día se actualiza sola) nunca se pisen entre sí.
+create or replace function upsert_merge_document(p_collection text, p_id text, p_patch jsonb)
+returns void as $$
+begin
+  insert into documents (collection, id, data)
+  values (p_collection, p_id, p_patch)
+  on conflict (collection, id)
+  do update set data = documents.data || excluded.data;
+end;
+$$ language plpgsql;
+
+grant execute on function upsert_merge_document(text, text, jsonb) to anon, authenticated;
+
 -- Tiempo real ----------------------------------------------------------------
 -- Permite que la app reciba cambios en vivo (por ejemplo, que administración
 -- vea al instante un pago que acaba de reportar un representante).
