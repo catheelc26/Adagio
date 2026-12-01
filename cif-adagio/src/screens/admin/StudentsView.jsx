@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Pencil, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useAppData } from "../../lib/AppDataContext";
+import { useAdminSession } from "../../lib/session";
 import { groupById } from "../../lib/constants";
 import { effectivePrice, isActive, sortByGroupThenName } from "../../lib/business";
 import { studentDisplayName, usd } from "../../lib/format";
@@ -11,7 +12,14 @@ import { StudentForm } from "../../components/StudentForm";
 import { StudentAccountModal } from "../../components/StudentAccountModal";
 
 export function StudentsView() {
-  const { students, groups, toast } = useAppData();
+  const { students, groups, settings, toast } = useAppData();
+  const [role] = useAdminSession();
+  // Igual que en AdminShell: mientras no haya un PIN de dueña configurado,
+  // nadie queda restringido (así nunca se bloquea a alguien por accidente).
+  // Una vez configurado, eliminar un estudiante queda solo para quien entró
+  // con ese PIN — el personal con el PIN de administración de siempre puede
+  // seguir viendo, agregando y editando estudiantes igual que antes.
+  const isOwner = role === "owner" || !settings.value.ownerPin;
   const [search, setSearch] = useState("");
   const [groupFilter, setGroupFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("active");
@@ -34,7 +42,7 @@ export function StudentsView() {
   };
 
   const handleDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !isOwner) return;
     try {
       await students.remove(deleting.id);
       if (deleting.hasPhoto) await deleteImage(COLLECTIONS.studentPhotos, deleting.id).catch(() => {});
@@ -98,7 +106,7 @@ export function StudentsView() {
               <ActionMenu>
                 {s.pendingReview && <MenuItem icon={<ShieldCheck size={15} />} label="Confirmar registro" onClick={() => confirmRegistration(s)} />}
                 <MenuItem icon={<Pencil size={15} />} label="Editar" onClick={() => setEditing(s)} />
-                <MenuItem icon={<Trash2 size={15} />} label="Eliminar" danger onClick={() => setDeleting(s)} />
+                {isOwner && <MenuItem icon={<Trash2 size={15} />} label="Eliminar" danger onClick={() => setDeleting(s)} />}
               </ActionMenu>
             </div>
           );

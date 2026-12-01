@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CheckCircle2, FileSpreadsheet, HeartHandshake, Image as ImageIcon, Pencil, Plus, Receipt, Search, Trash2 } from "lucide-react";
 import { useAppData } from "../../lib/AppDataContext";
+import { useAdminSession } from "../../lib/session";
 import { groupById, paymentMethodInfo } from "../../lib/constants";
 import { currentMonthKey, monthLabel, studentDisplayName, usd } from "../../lib/format";
 import { exportPaymentsAnalysisToExcel } from "../../lib/exportExcel";
@@ -12,7 +13,14 @@ import { ReceiptModal } from "../../components/ReceiptModal";
 import { ProofViewer } from "../../components/ProofViewer";
 
 export function PaymentsView() {
-  const { payments, students, groups, toast } = useAppData();
+  const { payments, students, groups, settings, toast } = useAppData();
+  const [role] = useAdminSession();
+  // Igual que en AdminShell: mientras no haya un PIN de dueña configurado,
+  // nadie queda restringido. Una vez configurado, eliminar un pago queda
+  // solo para quien entró con ese PIN — el personal con el PIN de
+  // administración de siempre puede seguir registrando, confirmando y
+  // corrigiendo pagos igual que antes.
+  const isOwner = role === "owner" || !settings.value.ownerPin;
   const [month, setMonth] = useState(currentMonthKey());
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
@@ -58,7 +66,7 @@ export function PaymentsView() {
   };
 
   const handleDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !isOwner) return;
     await payments.remove(deleting.id);
     setDeleting(null);
     toast("Pago eliminado.");
@@ -131,7 +139,7 @@ export function PaymentsView() {
                 <MenuItem icon={<Pencil size={15} />} label="Corregir (mes, monto…)" onClick={() => setEditing(p)} />
                 <MenuItem icon={<Receipt size={15} />} label="Ver recibo" onClick={() => setReceiptId(p.transactionId || p.id)} />
                 {p.hasProof && <MenuItem icon={<ImageIcon size={15} />} label="Ver comprobante" onClick={() => setProofId(p.transactionId || p.id)} />}
-                <MenuItem icon={<Trash2 size={15} />} label="Eliminar" danger onClick={() => setDeleting(p)} />
+                {isOwner && <MenuItem icon={<Trash2 size={15} />} label="Eliminar" danger onClick={() => setDeleting(p)} />}
               </ActionMenu>
             </div>
           );
