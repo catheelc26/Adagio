@@ -25,7 +25,10 @@ Construido con **Vite + React + Tailwind CSS v4 + Supabase**.
   más abajo), estudiantes (alta/edición/
   baja — incluye cambiar de grupo, becas, marcar exento de cuotas de
   participación o darle una rebaja, exportación a Excel, también
-  ordenados por grupo; marcar una ficha como **cuenta de pruebas** —
+  ordenados por grupo; en cualquier grupo con precio por clase
+  configurado (Ajustes → Grupos y precios), elegir **modalidad de
+  facturación "por clase"** en vez de mensual — ese estudiante deja de
+  contar como moroso de la mensualidad; marcar una ficha como **cuenta de pruebas** —
   para poder probar la app de punta a punta, incluyendo inscribirse,
   pagar y asistir, sin que ese estudiante, sus pagos, sus entradas ni su
   asistencia cuenten en ningún número real de Inicio o Estadísticas; el
@@ -133,7 +136,10 @@ Construido con **Vite + React + Tailwind CSS v4 + Supabase**.
   personales** (ingresos y gastos propios, nada que ver con la contabilidad
   de la escuela) visibles solo para quien entre con ese PIN; con el PIN de
   administración de siempre (el que usa el equipo) esas dos secciones dejan
-  de aparecer, **corregir de una vez todos
+  de aparecer; ese mismo PIN de dueña es también el único que puede
+  **eliminar un estudiante o un pago** — con el PIN de administración
+  normal se puede seguir agregando, editando, confirmando y corrigiendo,
+  pero el botón "Eliminar" no aparece, **corregir de una vez todos
   los teléfonos guardados al formato +58 de Venezuela** (sin duplicar el
   código ni dejar el 0 inicial — los números nuevos ya se guardan
   corregidos), **cuentas de Pago Móvil**
