@@ -26,7 +26,7 @@ export async function exportStudentsToExcel(students, groups) {
     "Descuento de beca ($)": s.scholarshipType === "partial" ? Number(s.scholarshipDiscount) || 0 : "",
     "Mensualidad efectiva ($)": effectivePrice(s, groups),
     "Modalidad de pago acordada": PAYMENT_SCHEDULE_LABELS[s.paymentSchedule] || "Mensual",
-    "Modalidad de facturación (Adultos)": s.group === "adultos" ? (s.billingMode === "por_clase" ? "Por clase" : "Mensual") : "",
+    "Modalidad de facturación": groupById(groups, s.group)?.classPrice > 0 ? (s.billingMode === "por_clase" ? "Por clase" : "Mensual") : "",
     "Modalidad Salsa": s.group === "salsa" ? (s.salsaModality === "pareja" ? "Pareja" : "Individual") : "",
     "Frecuencia de horario acordada": s.scheduleFrequency || "",
     "Código de acceso": s.accessCode || "",

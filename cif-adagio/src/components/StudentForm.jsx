@@ -71,6 +71,12 @@ export function StudentForm({ student, isAdmin, extraFields, skipCodeScreen, onC
 
   const set = (patch) => setF((prev) => ({ ...prev, ...patch }));
   const slotsForGroup = schedule.items.filter((s) => s.group === f.group);
+  // La modalidad "por clase" solo tiene sentido si el grupo tiene un precio
+  // por clase configurado (Ajustes → Grupos y precios) — antes esto estaba
+  // fijo solo para "Adultos", así que un estudiante de cualquier otro grupo
+  // con precio por clase (ej. Salsa) no tenía forma de quedar marcado así,
+  // y seguía apareciendo como moroso de la mensualidad en vez de por clase.
+  const currentGroup = groups.items.find((g) => g.id === f.group);
   const levels = levelsForGroup(f.group);
   const isSalsaPareja = f.group === "salsa" && f.salsaModality === "pareja";
   const groupScheduleText = slotsForGroup
@@ -308,7 +314,7 @@ export function StudentForm({ student, isAdmin, extraFields, skipCodeScreen, onC
                   )}
                 </>
               )}
-              {f.group === "adultos" && (
+              {currentGroup?.classPrice > 0 && (
                 <Field label="Modalidad de facturación">
                   <select className={inputCls} value={f.billingMode} onChange={(e) => set({ billingMode: e.target.value })}>
                     <option value="mensual">Mensual</option>
