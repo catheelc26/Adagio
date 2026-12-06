@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   CalendarClock, CheckCircle2, Download, Gift, Image as ImageIcon, Mail, MessageCircle, Pencil, Plus, QrCode, ScanLine,
-  ShieldCheck, Star, Trash2, X,
+  Search, ShieldCheck, Star, Trash2, X,
 } from "lucide-react";
 import { useAppData } from "../../lib/AppDataContext";
 import { matchesKnownRepresentative } from "../../lib/business";
@@ -322,14 +322,17 @@ export function ShowsView() {
   const [proofTx, setProofTx] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [issuingComplimentary, setIssuingComplimentary] = useState(false);
-  // Guarda el grupo de entradas (ya armado) en vez de solo la entrada
-  // tocada — así, mientras el modal hace los cambios uno por uno, no se
-  // recalcula en cada re-render a partir de showTickets (que va perdiendo
-  // esas entradas apenas cada una pasa a la función nueva).
-  const [changingShowGroup, setChangingShowGroup] = useState(null);
+  // Guarda el grupo de entradas (ya armado) y la función de la que salen —
+  // así, mientras el modal hace los cambios uno por uno, no se recalcula en
+  // cada re-render a partir de showTickets (que va perdiendo esas entradas
+  // apenas cada una pasa a la función nueva), y además funciona para una
+  // entrada encontrada por el buscador, que puede ser de otra función
+  // distinta a la que está activa en las pestañas.
+  const [changingShow, setChangingShow] = useState(null); // { group, currentShow } | null
   const [clearingOrphans, setClearingOrphans] = useState(false);
   const [showOrphanDetail, setShowOrphanDetail] = useState(false);
   const [confirmingClearOrphans, setConfirmingClearOrphans] = useState(false);
+  const [search, setSearch] = useState("");
 
   // Entradas de funciones que ya no existen — puede ser de pruebas que se
   // borraron antes de que eliminar una función se llevara también sus
@@ -376,14 +379,43 @@ export function ShowsView() {
   // representantes ya registrados, no solo si quedó marcado reportedBy.
   const isRepresentativeBuyer = (t) => t.reportedBy === "representante" || matchesKnownRepresentative(students.items, t.buyerPhone);
 
-  const transactionTickets = (t) => showTickets.filter((x) => (x.transactionId || x.id) === (t.transactionId || t.id));
+  // Sobre TODAS las entradas (no solo las de la función activa) — así
+  // sigue funcionando igual para una entrada de la función que se está
+  // viendo, pero también sirve para una entrada que aparece por el
+  // buscador y es de otra función (una transacción siempre es de una sola
+  // función, así que no cambia nada para el uso de siempre).
+  const transactionTickets = (t) => tickets.items.filter((x) => (x.transactionId || x.id) === (t.transactionId || t.id));
+
+  // La función a la que de verdad pertenece una entrada — normalmente es
+  // la función activa, pero cuando la entrada viene del buscador puede ser
+  // cualquier otra.
+  const showForTicket = (t) => shows.items.find((s) => s.id === t.showId) || null;
+
+  // Buscador de entradas para administración — a diferencia de la pestaña
+  // de la función activa, busca en TODAS las entradas de TODAS las
+  // funciones (incluidas las que quedaron sin función, ver orphanedTickets
+  // arriba), igual que el buscador de Pagos. Mismos criterios que el
+  // buscador público de "Mis entradas" (nombre, teléfono, correo,
+  // referencia) — sin el método de pago, porque casi todo el mundo paga
+  // por pago móvil y eso no ayuda a encontrar a nadie.
+  const normalizedSearch = search.trim().toLowerCase();
+  const searchResults = useMemo(() => {
+    if (normalizedSearch.length < 2) return [];
+    return tickets.items
+      .filter((t) => {
+        const haystack = [t.buyerName, t.buyerPhone, t.buyerEmail, t.reference].filter(Boolean).join(" ").toLowerCase();
+        return haystack.includes(normalizedSearch);
+      })
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [tickets.items, normalizedSearch]);
+  const isSearching = normalizedSearch.length >= 2;
 
   // Botón manual "Enviar por correo" del menú — ahí sí avisa cada paso,
   // porque la persona lo pidió a propósito y quiere saber qué pasó.
   const emailTickets = async (t) => {
     if (!t.buyerEmail) return;
     toast("Enviando entradas por correo…");
-    const result = await emailTicketsPdf(transactionTickets(t), activeShow, { email: t.buyerEmail, buyerName: t.buyerName });
+    const result = await emailTicketsPdf(transactionTickets(t), showForTicket(t), { email: t.buyerEmail, buyerName: t.buyerName });
     toast(result.sent ? "Entradas enviadas por correo." : `No se pudo enviar el correo (${result.reason || "intenta de nuevo"}).`);
   };
 
@@ -405,7 +437,7 @@ export function ShowsView() {
       const siblings = transactionTickets(t).map((x) => (x.id === t.id ? { ...x, confirmed: true } : x));
       const allConfirmedNow = siblings.every((x) => x.confirmed !== false);
       if (t.buyerEmail && allConfirmedNow) {
-        const result = await emailTicketsPdf(siblings, activeShow, { email: t.buyerEmail, buyerName: t.buyerName });
+        const result = await emailTicketsPdf(siblings, showForTicket(t), { email: t.buyerEmail, buyerName: t.buyerName });
         toast(result.sent ? "Pago confirmado y entradas enviadas por correo." : `Pago confirmado — no se pudo enviar el correo (${result.reason || "intenta de nuevo"}).`);
       } else {
         toast("Pago confirmado.");
@@ -458,6 +490,63 @@ export function ShowsView() {
     );
   };
 
+  // Misma fila y mismo menú de acciones se usan tanto en la lista de la
+  // función activa como en los resultados del buscador — ahí `showHint`
+  // muestra a qué función pertenece cada una, porque los resultados pueden
+  // venir de varias funciones distintas a la vez.
+  const renderTicketRow = (t, { showHint = false } = {}) => {
+    const ts = showForTicket(t);
+    return (
+      <div key={t.id} className="card flex items-center gap-3 p-3">
+        <div className="flex-1">
+          <div className="flex items-center gap-2">
+            <p className="t13 font-medium text-ink">{t.buyerName}</p>
+            {isRepresentativeBuyer(t) && (
+              <Star size={13} className="fill-bronze text-bronze" title="Representante de la escuela" />
+            )}
+            {t.confirmed === false && <span className="t10 rounded-full bg-bronze/15 px-2 py-0.5 font-medium text-bronze-dark">Por confirmar</span>}
+            {t.complimentary && <span className="t10 flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 font-medium text-teal-dark"><Gift size={11} /> Cortesía</span>}
+            {t.checkedIn && <span className="t10 flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 font-medium text-teal-dark"><ShieldCheck size={11} /> Escaneada</span>}
+          </div>
+          <p className="t11 text-muted">
+            {showHint && <>{ts ? ts.title : "Sin función asignada"} · </>}
+            Fila {t.row} · Asiento {t.seat} · {seatSection(t.seat)} · {t.buyerPhone}
+          </p>
+        </div>
+        <span className="t13 font-medium text-ink">{usd(t.price)}</span>
+        <ActionMenu>
+          {t.confirmed === false && <MenuItem icon={<CheckCircle2 size={15} />} label="Confirmar pago" onClick={() => confirmTicket(t)} />}
+          <MenuItem
+            icon={<Download size={15} />}
+            label="Descargar PDF"
+            onClick={() => downloadTicketsPdf(transactionTickets(t), ts)}
+          />
+          {t.buyerEmail && (
+            <MenuItem icon={<Mail size={15} />} label="Enviar por correo" onClick={() => emailTickets(t)} />
+          )}
+          {t.hasProof && <MenuItem icon={<ImageIcon size={15} />} label="Ver comprobante" onClick={() => setProofTx(t.transactionId || t.id)} />}
+          {!t.complimentary && (
+            <MenuItem icon={<Gift size={15} />} label="Marcar como cortesía" onClick={() => markComplimentary(t)} />
+          )}
+          <MenuItem
+            icon={<MessageCircle size={15} />}
+            label="Contactar por WhatsApp"
+            onClick={() => window.open(waLink(t.buyerPhone, ticketContactText(t, ts)), "_blank", "noopener")}
+          />
+          {ts && sortedShows.length > 1 && (
+            <MenuItem
+              icon={<CalendarClock size={15} />}
+              label="Cambiar de función"
+              onClick={() => setChangingShow({ group: transactionTickets(t), currentShow: ts })}
+            />
+          )}
+          <MenuItem icon={<QrCode size={15} />} label={t.checkedIn ? "Desmarcar escaneada" : "Marcar como escaneada"} onClick={() => toggleCheckIn(t)} />
+          <MenuItem icon={<Trash2 size={15} />} label="Eliminar (liberar asiento)" danger onClick={() => setDeletingTicket(t)} />
+        </ActionMenu>
+      </div>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-5 py-6">
       <div className="flex items-center justify-between">
@@ -475,6 +564,29 @@ export function ShowsView() {
         </div>
       </div>
 
+      <div className="relative">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+        <input
+          className="field-input pl-9"
+          placeholder="Buscar entrada por nombre, teléfono, correo o referencia…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {isSearching ? (
+        <div className="space-y-2">
+          <p className="t11 text-muted">
+            {searchResults.length} resultado{searchResults.length === 1 ? "" : "s"} en todas las funciones.
+          </p>
+          {searchResults.length === 0 ? (
+            <p className="t13 rounded-xl bg-cream-dim p-6 text-center text-muted">No se encontró ninguna entrada con esa búsqueda.</p>
+          ) : (
+            searchResults.map((t) => renderTicketRow(t, { showHint: true }))
+          )}
+        </div>
+      ) : (
+        <>
       {orphanedTickets.length > 0 && (
         <div className="space-y-3 rounded-xl bg-bronze/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -599,54 +711,13 @@ export function ShowsView() {
                 {showTickets.length === 0 && (
                   <p className="t13 rounded-xl bg-cream-dim p-6 text-center text-muted">Aún no se ha vendido ninguna entrada para esta función.</p>
                 )}
-                {showTickets.map((t) => (
-                  <div key={t.id} className="card flex items-center gap-3 p-3">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="t13 font-medium text-ink">{t.buyerName}</p>
-                        {isRepresentativeBuyer(t) && (
-                          <Star size={13} className="fill-bronze text-bronze" title="Representante de la escuela" />
-                        )}
-                        {t.confirmed === false && <span className="t10 rounded-full bg-bronze/15 px-2 py-0.5 font-medium text-bronze-dark">Por confirmar</span>}
-                        {t.complimentary && <span className="t10 flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 font-medium text-teal-dark"><Gift size={11} /> Cortesía</span>}
-                        {t.checkedIn && <span className="t10 flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 font-medium text-teal-dark"><ShieldCheck size={11} /> Escaneada</span>}
-                      </div>
-                      <p className="t11 text-muted">
-                        Fila {t.row} · Asiento {t.seat} · {seatSection(t.seat)} · {t.buyerPhone}
-                      </p>
-                    </div>
-                    <span className="t13 font-medium text-ink">{usd(t.price)}</span>
-                    <ActionMenu>
-                      {t.confirmed === false && <MenuItem icon={<CheckCircle2 size={15} />} label="Confirmar pago" onClick={() => confirmTicket(t)} />}
-                      <MenuItem
-                        icon={<Download size={15} />}
-                        label="Descargar PDF"
-                        onClick={() => downloadTicketsPdf(transactionTickets(t), activeShow)}
-                      />
-                      {t.buyerEmail && (
-                        <MenuItem icon={<Mail size={15} />} label="Enviar por correo" onClick={() => emailTickets(t)} />
-                      )}
-                      {t.hasProof && <MenuItem icon={<ImageIcon size={15} />} label="Ver comprobante" onClick={() => setProofTx(t.transactionId || t.id)} />}
-                      {!t.complimentary && (
-                        <MenuItem icon={<Gift size={15} />} label="Marcar como cortesía" onClick={() => markComplimentary(t)} />
-                      )}
-                      <MenuItem
-                        icon={<MessageCircle size={15} />}
-                        label="Contactar por WhatsApp"
-                        onClick={() => window.open(waLink(t.buyerPhone, ticketContactText(t, activeShow)), "_blank", "noopener")}
-                      />
-                      {sortedShows.length > 1 && (
-                        <MenuItem icon={<CalendarClock size={15} />} label="Cambiar de función" onClick={() => setChangingShowGroup(transactionTickets(t))} />
-                      )}
-                      <MenuItem icon={<QrCode size={15} />} label={t.checkedIn ? "Desmarcar escaneada" : "Marcar como escaneada"} onClick={() => toggleCheckIn(t)} />
-                      <MenuItem icon={<Trash2 size={15} />} label="Eliminar (liberar asiento)" danger onClick={() => setDeletingTicket(t)} />
-                    </ActionMenu>
-                  </div>
-                ))}
+                {showTickets.map((t) => renderTicketRow(t))}
               </div>
             </>
           )}
         </>
+      )}
+      </>
       )}
 
       {(creatingShow || editingShow) && (
@@ -656,12 +727,12 @@ export function ShowsView() {
       {issuingComplimentary && activeShow && (
         <ComplimentaryTicketModal show={activeShow} onClose={() => setIssuingComplimentary(false)} />
       )}
-      {changingShowGroup && activeShow && (
+      {changingShow && (
         <ChangeShowTicketModal
-          group={changingShowGroup}
-          currentShow={activeShow}
+          group={changingShow.group}
+          currentShow={changingShow.currentShow}
           shows={shows}
-          onClose={() => setChangingShowGroup(null)}
+          onClose={() => setChangingShow(null)}
         />
       )}
       {proofTx && <ProofViewer transactionId={proofTx} collection={COLLECTIONS.ticketProofs} onClose={() => setProofTx(null)} />}
