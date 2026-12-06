@@ -71,7 +71,10 @@ Construido con **Vite + React + Tailwind CSS v4 + Supabase**.
   WhatsApp/correo (ya no avisan de meses exonerados), **presentaciones**
   (crear funciones, mapa de butacas del teatro con precio por asiento — $12
   los asientos centrales 8 a 14 de cada fila, $10 el resto —, ver y confirmar las entradas
-  vendidas de cada función con su comprador y asiento — con un botón para
+  vendidas de cada función con su comprador y asiento — con **buscador** de
+  entradas por nombre, teléfono, correo o referencia en TODAS las
+  funciones a la vez (incluidas las que quedaron sin función asignada),
+  mostrando a cuál pertenece cada resultado, con un botón para
   **descargar el PDF de cualquier entrada** desde administración (por si
   alguien no guardó la suya), uno para **contactar por WhatsApp** a quien
   compró (con un mensaje ya armado, para cuando se note algo irregular con
